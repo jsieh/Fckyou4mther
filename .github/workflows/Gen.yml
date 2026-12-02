@@ -1,4 +1,4 @@
-name: Extract ZIP and Build
+name: Build semua ZIP
 
 on:
   push:
@@ -10,42 +10,40 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Extract ZIP
+      - name: Daftar ZIP di repo
         run: |
-          ZIP=$(ls *.zip 2>/dev/null | head -n1)
-          [ -n "$ZIP" ] || { echo "Tidak ada file .zip di root repo"; exit 1; }
-          echo "Extract: $ZIP"
-          mkdir -p src
-          unzip -q -o "$ZIP" -d src
-          MK=$(find src -name Android.mk | head -n1)
-          [ -n "$MK" ] || { echo "Android.mk tidak ditemukan di dalam zip"; exit 1; }
-          PROJ=$(dirname "$(dirname "$MK")")
-          echo "PROJ=$PROJ" >> "$GITHUB_ENV"
-          echo "Project dir: $PROJ"
-          find "$PROJ" -type f | head -50
+          ls -l *.zip || { echo "Tidak ada file .zip di root repo"; exit 1; }
 
-      - name: Ambil header AML
+      - name: Build tiap ZIP
         run: |
-          git clone --depth 1 https://github.com/RusJJ/AndroidModLoader.git "$PROJ/AML"
-          test -f "$PROJ/AML/mod/amlmod.h" || { echo "amlmod.h tidak ada di AML/mod/"; find "$PROJ/AML" -name amlmod.h; exit 1; }
-
-      - name: Build (ndk-build)
-        run: |
+          set -e
           NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
-          "$NDK/ndk-build" \
-            NDK_PROJECT_PATH="$PROJ" \
-            APP_BUILD_SCRIPT="$PROJ/jni/Android.mk" \
-            NDK_APPLICATION_MK="$PROJ/jni/Application.mk" \
-            -j"$(nproc)"
+          mkdir -p out
+          for ZIP in *.zip; do
+            NAME="${ZIP%.zip}"
+            echo "=================== $ZIP ==================="
+            rm -rf "work/$NAME"; mkdir -p "work/$NAME"
+            unzip -q -o "$ZIP" -d "work/$NAME"
+            MK=$(find "work/$NAME" -name Android.mk | head -n1)
+            [ -n "$MK" ] || { echo "Android.mk tidak ada di $ZIP"; exit 1; }
+            PROJ=$(dirname "$(dirname "$MK")")
+            git clone --depth 1 https://github.com/RusJJ/AndroidModLoader.git "$PROJ/AML"
+            test -f "$PROJ/AML/mod/amlmod.h" || { echo "amlmod.h tidak ada"; exit 1; }
+            "$NDK/ndk-build" \
+              NDK_PROJECT_PATH="$PROJ" \
+              APP_BUILD_SCRIPT="$PROJ/jni/Android.mk" \
+              NDK_APPLICATION_MK="$PROJ/jni/Application.mk" \
+              -j"$(nproc)"
+            for ABI in armeabi-v7a arm64-v8a; do
+              mkdir -p "out/$NAME/$ABI"
+              cp "$PROJ"/libs/$ABI/*.so "out/$NAME/$ABI/"
+            done
+          done
+          echo "=================== HASIL BUILD ==================="
+          find out -name '*.so' -exec ls -l {} \;
 
-      - name: Upload armeabi-v7a (32-bit)
+      - name: Upload semua hasil
         uses: actions/upload-artifact@v4
         with:
-          name: mod-armeabi-v7a
-          path: ${{ env.PROJ }}/libs/armeabi-v7a/*.so
-
-      - name: Upload arm64-v8a (64-bit)
-        uses: actions/upload-artifact@v4
-        with:
-          name: mod-arm64-v8a
-          path: ${{ env.PROJ }}/libs/arm64-v8a/*.so
+          name: mods
+          path: out/
