@@ -1,0 +1,38 @@
+name: Extract GoW3R WAD
+
+on:
+  workflow_dispatch:
+
+jobs:
+  extract:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download extractor (latest release)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo jpthebaby/GOW-3-PS4-Remastered-Model-Extractor --pattern "*.zip" --dir tool
+          $zip = (Get-ChildItem tool -Filter *.zip | Select-Object -First 1).FullName
+          Expand-Archive -Path $zip -DestinationPath tool\app -Force
+          Get-ChildItem -Recurse tool\app | Select-Object -First 30 | ForEach-Object { $_.FullName }
+
+      - name: Run extractor (CLI)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse tool\app -Filter "JPGow3 Extractor.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Extractor exe not found" }
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          $wad = Join-Path $PWD "input\R_W_EXPLOSIVE5.WAD"
+          $out = Join-Path $PWD "out"
+          $p = Start-Process -FilePath $exe.FullName -ArgumentList "--cli", "`"$wad`"", "`"$out`"" -Wait -PassThru -NoNewWindow
+          "Exit code: $($p.ExitCode)"
+          Get-ChildItem -Recurse out | Select-Object -First 50 | ForEach-Object { $_.FullName }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extracted
+          path: out
+          
